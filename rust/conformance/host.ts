@@ -28,6 +28,9 @@
 //   that gives `"called"`.
 // - `takes(input)`: sync, `takesFunctions: true`; gives whether `input.read` is that same `read` function.
 // - `refuses(input)`: sync; gives `true`.
+// - `quote(...args)`: sync, `functions: "source"`; logs `["quote", call.key, args.map(describe)]` and gives
+//   `undefined`.
+// - `quoteBack(input)`: sync, `functions: "source"`, `takesFunctions: true`; gives `[input.read === read, input.run]`.
 // - `grab(input)`: async, `idempotent: true`, `takesFunctions: true`; logs `["grab", call.key]`; never settles until the entry
 //   resumed, then gives 3.
 // - `Box(item)`: sync, `constructible: true`; gives `{ item }`.
@@ -111,6 +114,16 @@ const make = (entry: Entry) => {
         open: Host.fn((_: ReadonlyArray<unknown>) => ({ read })),
         takes: Host.fn(([input]: ReadonlyArray<{ read?: unknown }>) => input?.read === read, { takesFunctions: true }),
         refuses: Host.fn((_: ReadonlyArray<unknown>) => true),
+        quote: Host.fn(
+          (args: ReadonlyArray<unknown>, call: { key: string }) => {
+            log.push(["quote", call.key, args.map(describe)])
+          },
+          { functions: "source" },
+        ),
+        quoteBack: Host.fn(
+          ([input]: ReadonlyArray<{ read?: unknown; run?: unknown }>) => [input?.read === read, input?.run],
+          { functions: "source", takesFunctions: true },
+        ),
         grab: Host.fn(
           (_: ReadonlyArray<unknown>, call: { key: string }) =>
             Effect.suspend(() => (log.push(["grab", call.key]), state.resumed ? Effect.succeed(3) : pending())),
@@ -245,6 +258,22 @@ const executes: Array<Entry> = [
   { code: `refuses(open().read)` },
   { code: `takes(takes)` },
   { code: `takes(() => 1)` },
+  // A function that takes program functions as source text gets what `Function.prototype.toString` gives, whatever
+  // the runtime's translation; a function from a result still crosses back as itself to one that takes functions.
+  {
+    code: `quote({ name: "t", run: async (input) => { return input.days * 2 } }); note({ run: () => 1 }); return 1`,
+    translate: drop,
+  },
+  {
+    code: `function f(a) { return a }
+class B {}
+class A extends B { m() { return 1 } }
+quote(f, [x => x, A], { m: { m(x) {} }.m, g: Object.getOwnPropertyDescriptor({ get g() { return 1 } }, "g").get }, new Map([["k", async function* () {}]]), new Set([new A().m]))
+quote(f.bind(null), Math.max, double, open().read, (s = "héllo 🙂") => s, Promise.resolve(1).then)
+return 1`,
+  },
+  { code: `const f = () => 1; f.toString = () => "x"; quote(f); note(f)` },
+  { code: `return quoteBack({ read: open().read, run: () => 2 })` },
   // Constructible functions.
   { code: `return [new Box(1).item, new Later(2).item, new Later(...[3]).item, Box(4).item, typeof Box]` },
   { code: `new double(1)` },
@@ -412,6 +441,8 @@ const suspensions: Array<Entry> = [
   { code: `return (await job()) + 1`, runId: "d" },
   { code: `return (await job()) + 1`, runId: "d", compiled: true },
   { code: `const a = job(1, { b: [2] }); const b = job(); return [await a, await b, count()]`, runId: "d" },
+  // A function's source text is the saved program's after a resume.
+  { code: `const keep = async (x) => { return x }\nawait wait()\nquote({ run: keep })\nreturn 1`, runId: "q" },
   // promises: "await" keeps waiting across a suspend.
   { code: `return [note({ n: wait() }), await wait()]`, runId: "t", translate: wait },
   // Accessors and their halves are saved with the run.

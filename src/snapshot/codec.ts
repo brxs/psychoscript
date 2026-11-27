@@ -108,13 +108,14 @@ export type HostBridge = {
    * Program values as host values, for a call's arguments. When the runtime awaits promises in arguments, one that
    * hasn't fulfilled goes in `waiting` instead, and the arguments are to cross again once it settles. A function
    * inside a result crosses back as its host function and is added to `back`; without `back` it is treated like any
-   * function.
+   * function. With `source`, a program function crosses as its source text.
    */
   readonly toHost: (
     values: ReadonlyArray<Value>,
     label: string,
     waiting: Array<PromiseObj>,
     back: Array<Function> | undefined,
+    source: boolean,
   ) => ReadonlyArray<unknown>
   /** A host value as a program value, for what a call returned; `owner`'s `snapshot` hooks can save it. */
   readonly fromHost: (value: unknown, label: string, owner: string | undefined) => Value

@@ -773,6 +773,7 @@ pub struct HostFunction {
     pub(crate) idempotent: bool,
     pub(crate) constructible: bool,
     pub(crate) takes_functions: bool,
+    pub(crate) functions_as_source: bool,
     pub(crate) snapshot: Option<SnapshotHooks>,
     /// Whether its name is its own, even when empty; otherwise an unnamed function is named by where it is.
     pub(crate) own_name: bool,
@@ -836,6 +837,7 @@ impl HostFunction {
             idempotent: false,
             constructible: false,
             takes_functions: false,
+            functions_as_source: false,
             snapshot: None,
             own_name: false,
         }
@@ -925,6 +927,15 @@ impl HostFunction {
     /// is treated like any other function in an argument (see [`Translate`](crate::Translate)).
     pub fn takes_functions(mut self) -> Self {
         self.takes_functions = true;
+        self
+    }
+
+    /// The reference's `functions: "source"`: a program function inside an argument crosses as its source text, the
+    /// string `Function.prototype.toString` gives (`function name() { [native code] }` for a built-in, bound or host
+    /// function), whatever the runtime's [`Translate`](crate::Translate). With [`Self::takes_functions`], a function
+    /// from a result still crosses back as itself.
+    pub fn functions_as_source(mut self) -> Self {
+        self.functions_as_source = true;
         self
     }
 

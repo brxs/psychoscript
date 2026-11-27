@@ -135,7 +135,9 @@ functions act as namespaces (`fs.read(...)`). Arguments reach the host as copies
   - `"sync-thenable"`: like `sync`, but an object result can also be awaited.
 
   `constructible: true` allows `new`; `takesFunctions: true` lets it receive functions it returned earlier;
-  `snapshot: { encode, decode }` keeps functions inside its results across a resume.
+  `functions: "source"` gives it each program function in its arguments as its source text, the string
+  `fn.toString()` returns, whatever the runtime's `translate`; `snapshot: { encode, decode }` keeps functions inside
+  its results across a resume.
 - **`Host.durableFn({ start, wait, cancel })`**: work that keeps running across a suspend. `start` returns JSON kept in
   the snapshot; `wait(data)` gets the result (again after a resume); `cancel(data)` runs if the run ends without it.
 - **`Host.namespace({ keys, resolve })`**: a lazy object for large catalogs. `resolve(path)` returns the function for
@@ -294,8 +296,9 @@ Promise microtask scheduler, there is no built-in runtime environment.
 - **No module loader or `export`.** `import` and `require` only bind host globals (and configured module aliases) before
   execution starts. Programs can't load files or packages from disk, and `export` is a syntax error.
 - **No passing program functions to the host (yet).** Host call arguments are copied across the boundary, so guest
-  callbacks can't be passed to host functions today (and host objects aren't classes). Passing program functions to the
-  host will be supported in the future.
+  callbacks can't be passed to host functions today (and host objects aren't classes). A host function made with
+  `functions: "source"` gets a function's source text instead, which it can keep and run later. Passing program
+  functions to the host as callables will be supported in the future.
 
 ### Language and standard library
 

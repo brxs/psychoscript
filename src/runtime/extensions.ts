@@ -18,6 +18,7 @@ import {
   keys,
   Arr,
   Bytes,
+  Callable,
   DateObj,
   ErrorObj,
   HeadersObj,
@@ -102,7 +103,8 @@ export const hostGlobals = <R>(
   const hosted = new WeakMap<object, Function>()
 
   // With `waiting`, a promise that hasn't fulfilled goes there instead, and the copy is to be made again once it settles.
-  // `back` collects the host functions that cross back; without it they are treated like any function.
+  // `back` collects the host functions that cross back; without it they are treated like any function. With `source`,
+  // a program function crosses as its source text.
   const toHost = (
     value: Value,
     label: string,
@@ -110,6 +112,7 @@ export const hostGlobals = <R>(
     seen: Set<object>,
     waiting: Array<PromiseObj> | undefined,
     back: Array<Function> | undefined,
+    source: boolean,
   ): unknown => {
     if (depth > MAX_VALUE_DEPTH) throw typeError(`${label} exceeds the maximum value depth of ${MAX_VALUE_DEPTH}.`)
     if (isPrimitive(value)) return value
@@ -118,6 +121,7 @@ export const hostGlobals = <R>(
       back.push(host)
       return host
     }
+    if (source && value instanceof Callable) return value.source()
     if (translate.functions === "drop" && typeofValue(value) === "function") return OMITTED
     if (seen.has(value as object)) throw typeError(`${label} contains a circular value.`)
     if (waiting !== undefined && value instanceof PromiseObj) {
@@ -126,7 +130,7 @@ export const hostGlobals = <R>(
         return undefined
       }
       seen.add(value)
-      const copied = toHost(value.result as Value, label, depth + 1, seen, waiting, back)
+      const copied = toHost(value.result as Value, label, depth + 1, seen, waiting, back, source)
       seen.delete(value)
       return copied
     }
@@ -135,7 +139,7 @@ export const hostGlobals = <R>(
     }
     seen.add(value)
     const next = (item: Value) => {
-      const copied = toHost(item, label, depth + 1, seen, waiting, back)
+      const copied = toHost(item, label, depth + 1, seen, waiting, back, source)
       return copied === OMITTED && (value instanceof MapObj || value instanceof SetObj) ? undefined : copied
     }
     if (value instanceof ErrorObj) {
@@ -461,7 +465,7 @@ export const hostGlobals = <R>(
 
   ctx.hosts = {
     shape,
-    toHost: (values, label, waiting, back) =>
+    toHost: (values, label, waiting, back, source) =>
       values.map((item, index) => {
         const copied = toHost(
           item,
@@ -470,6 +474,7 @@ export const hostGlobals = <R>(
           new Set(),
           translate.promises === "await" ? waiting : undefined,
           back,
+          source,
         )
         return copied === OMITTED ? undefined : copied
       }),

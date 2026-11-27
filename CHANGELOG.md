@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `Host.fn(f, { functions: "source" })`: a program function anywhere in the call's arguments reaches the host as its
+  source text, what `Function.prototype.toString` returns (`function name() { [native code] }` for built-in, bound
+  and host functions), instead of failing the call or being dropped under `translate.functions`. Other host
+  functions are unchanged. With `takesFunctions`, a function from a result still crosses back as itself. In Rust,
+  `HostFunction::functions_as_source()`.
 - `Function.prototype.toString` returns a program function's source text as written: an arrow or `function` as is, a
   method or accessor from its name, a class as its whole `class … {}`. Built-in, bound and host functions return
   `function name() { [native code] }`. A host can now keep a function a program hands it as text. `String(fn)` is

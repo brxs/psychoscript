@@ -90,6 +90,7 @@ fn globals(state: &State, run: &psychoscript::Run) -> Vec<(String, HostValue)> {
     };
     let (note, post, never, grab, wait) = (s.clone(), s.clone(), s.clone(), s.clone(), s.clone());
     let scale = s.clone();
+    let quote = s.clone();
     let (start, waited, cancel) = (s.clone(), s.clone(), s.clone());
     let counting = run.clone();
     vec![
@@ -208,6 +209,35 @@ fn globals(state: &State, run: &psychoscript::Run) -> Vec<(String, HostValue)> {
         (
             "refuses".into(),
             one(HostFunction::new(|_, _| HostValue::Bool(true))),
+        ),
+        (
+            "quote".into(),
+            HostFunction::new(move |args, call| {
+                quote.push(json!(["quote", call.key(), described(&args)]));
+                HostValue::Undefined
+            })
+            .functions_as_source()
+            .length(2)
+            .into(),
+        ),
+        (
+            "quoteBack".into(),
+            one(HostFunction::new(|args, _| {
+                let input = args.first();
+                let read = input.and_then(|a| a.get("read"));
+                let run = input
+                    .and_then(|a| a.get("run"))
+                    .cloned()
+                    .unwrap_or_default();
+                HostValue::array([
+                    HostValue::Bool(
+                        matches!(read, Some(HostValue::Function(f)) if f.name() == "read"),
+                    ),
+                    run,
+                ])
+            })
+            .functions_as_source()
+            .takes_functions()),
         ),
         (
             "grab".into(),

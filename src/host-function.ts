@@ -33,6 +33,13 @@ export type Options =
        * function is treated like any other function in an argument (see `Runtime.Translate`).
        */
       readonly takesFunctions?: boolean
+      /**
+       * `"source"`: a program function inside an argument crosses as its source text, the string
+       * `Function.prototype.toString` gives (`function name() { [native code] }` for a built-in, bound or host
+       * function), whatever the runtime's `translate.functions`. With `takesFunctions`, a function from a result
+       * still crosses back as itself.
+       */
+      readonly functions?: "source"
     }
   | {
       readonly type: "async"
@@ -44,6 +51,7 @@ export type Options =
       readonly snapshot?: Snapshot | undefined
       readonly constructible?: boolean
       readonly takesFunctions?: boolean
+      readonly functions?: "source"
     }
 
 export { HostFailure as Failure }
@@ -57,6 +65,8 @@ export const fn = (f: (args: ReadonlyArray<any>, call: Call) => unknown, options
     options.snapshot,
     options.constructible === true,
     options.takesFunctions === true,
+    undefined,
+    options.functions,
   )
 
 /**

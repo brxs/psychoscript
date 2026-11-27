@@ -1048,20 +1048,26 @@ fn function_to_string(vm: &mut Vm, this: Value, _: &[Value], _: Id) -> Res {
     let Some(id) = this.as_obj() else {
         return Err(vm.type_error("Function.prototype.toString called on incompatible receiver."));
     };
+    let text = function_source(vm, id);
+    Ok(vm.string_val(text))
+}
+
+/// What `Function.prototype.toString` gives for the function `id`, also for a host function that takes program
+/// functions as their source text.
+pub(crate) fn function_source(vm: &mut Vm, id: Id) -> String {
     let span = match &vm.heap[id as usize].kind {
         Kind::Closure(c) => c.proto.text,
         _ => None,
     };
     if let Some(text) = span.and_then(|[start, end]| vm.code.get(start as usize..end as usize)) {
-        let text = text.to_owned();
-        return Ok(vm.string_val(text));
+        return text.to_owned();
     }
     let nk = vm.names.name;
     let name = match vm.get_obj(id, nk) {
         Value::Str(s) => vm.text(s).to_owned(),
         _ => String::new(),
     };
-    Ok(vm.string_val(format!("function {name}() {{ [native code] }}")))
+    format!("function {name}() {{ [native code] }}")
 }
 
 fn function_call(vm: &mut Vm, this: Value, args: &[Value], callee: Id) -> Res {

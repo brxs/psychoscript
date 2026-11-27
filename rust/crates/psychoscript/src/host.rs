@@ -822,6 +822,7 @@ struct Target {
 /// runtime awaits promises in arguments and one hasn't fulfilled, the call waits for them first.
 fn call_host(vm: &mut Vm, f: &Callee, args: &[Value], target: Target, callee: Value) -> Res {
     let takes = matches!(f, Callee::Fn(f) if f.takes_functions);
+    let source = matches!(f, Callee::Fn(f) if f.functions_as_source);
     vm.lends.clear();
     let concurrent = match f {
         Callee::Durable(_) => true,
@@ -830,35 +831,36 @@ fn call_host(vm: &mut Vm, f: &Callee, args: &[Value], target: Target, callee: Va
     let mut back = false;
     // Program getters in the arguments run first, as program code, before anything else happens for the call: no
     // promise, no call id. The call is then made again with their values (`Vm::with_reads`).
-    let crossed =
-        match vm.with_reads(|vm| host_args(vm, args, &target.label, takes.then_some(&mut back))) {
-            crate::accessors::WithReads::Done(r) => r,
-            // An async call reads them in a frame that settles its promise, so a getter that throws rejects it.
-            crate::accessors::WithReads::Prefetch(_)
-                if concurrent && vm.reads.table.is_empty() && !reading_for_call(vm) =>
-            {
-                let p = vm.new_promise();
-                let (u, z) = (Value::Undef, Value::Num(0.0));
-                let mut slots = vec![
-                    Value::Num(crate::promise::TRY as f64),
-                    Value::Obj(p),
-                    u,
-                    z,
-                    callee,
-                    u,
-                    Value::Num(args.len() as f64),
-                ];
-                slots.extend_from_slice(args);
-                return vm.enter_native_with(
-                    crate::native::NativeOp::Settle,
-                    READ_FOR_CALL,
-                    u,
-                    u,
-                    &slots,
-                );
-            }
-            crate::accessors::WithReads::Prefetch(missing) => return Err(vm.prefetch(missing)),
-        };
+    let crossed = match vm
+        .with_reads(|vm| host_args(vm, args, &target.label, takes.then_some(&mut back), source))
+    {
+        crate::accessors::WithReads::Done(r) => r,
+        // An async call reads them in a frame that settles its promise, so a getter that throws rejects it.
+        crate::accessors::WithReads::Prefetch(_)
+            if concurrent && vm.reads.table.is_empty() && !reading_for_call(vm) =>
+        {
+            let p = vm.new_promise();
+            let (u, z) = (Value::Undef, Value::Num(0.0));
+            let mut slots = vec![
+                Value::Num(crate::promise::TRY as f64),
+                Value::Obj(p),
+                u,
+                z,
+                callee,
+                u,
+                Value::Num(args.len() as f64),
+            ];
+            slots.extend_from_slice(args);
+            return vm.enter_native_with(
+                crate::native::NativeOp::Settle,
+                READ_FOR_CALL,
+                u,
+                u,
+                &slots,
+            );
+        }
+        crate::accessors::WithReads::Prefetch(missing) => return Err(vm.prefetch(missing)),
+    };
     // What the arguments can't cross fails at the call, as the reference locates it.
     let crossed = match crossed {
         Err(e) => {
@@ -1357,12 +1359,14 @@ impl Place {
 
 /// A host function's arguments as host values, as the reference's `toHost` copies them under the runtime's
 /// translation (see `to_host`), or the promises among them to wait for first. With `back`, a function from a host
-/// result crosses back as itself, and `back` says whether one did.
+/// result crosses back as itself, and `back` says whether one did. With `source`, a program function crosses as its
+/// source text.
 fn host_args(
     vm: &mut Vm,
     args: &[Value],
     label: &str,
     mut back: Option<&mut bool>,
+    source: bool,
 ) -> Result<Args, Value> {
     let mut waiting = Vec::new();
     let mut out = Vec::with_capacity(args.len());
@@ -1374,6 +1378,7 @@ fn host_args(
             seen: &mut seen,
             waiting: &mut waiting,
             back: back.as_deref_mut(),
+            source,
             max: vm.value_depth(),
         };
         let v = to_host(vm, a, 0, &mut cx)?;
@@ -1407,6 +1412,8 @@ struct ToHost<'a> {
     seen: &'a mut Vec<Id>,
     waiting: &'a mut Vec<Value>,
     back: Option<&'a mut bool>,
+    /// Whether a program function crosses as its source text.
+    source: bool,
     /// The run's value depth.
     max: usize,
 }
@@ -1556,6 +1563,12 @@ fn visit(vm: &mut Vm, v: &Value, depth: usize, cx: &mut ToHost) -> Result<Visit,
     {
         *back = true;
         return Ok(Visit::Done(Some(HostValue::Function(f))));
+    }
+    if cx.source && vm.heap[id as usize].is_callable() && !vm.is_namespace(id) {
+        let text = crate::builtins::object::function_source(vm, id);
+        return Ok(Visit::Done(Some(HostValue::String(
+            HostString::from_run_text(&text),
+        ))));
     }
     if vm.host.translate.functions != TranslateFunctions::Error
         && vm.heap[id as usize].is_callable()

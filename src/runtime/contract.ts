@@ -81,6 +81,8 @@ export class Fn<R = never> {
     readonly takesFunctions = false,
     /** The function the program sees the name and length of, when `run` wraps it. */
     readonly source?: Function,
+    /** `"source"`: program functions in its arguments cross as their source text; see `Host.fn`. */
+    readonly functions?: "source",
   ) {}
 }
 
